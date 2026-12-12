@@ -1,145 +1,162 @@
 package com.patara.yhttest;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.graphics.Typeface;
-import android.view.Gravity;
+import android.text.InputType;
 import android.widget.*;
-import android.view.ViewGroup;
-import org.json.*;
-import java.net.*;
-import java.io.*;
-import java.nio.charset.StandardCharsets;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private EditText secretInput;
     private TextView output;
-    private Button testButton;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        buildScreen();
+        updateStatus();
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001);
+        }
+    }
+
+    private void buildScreen() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(28, 36, 28, 24);
-        root.setBackgroundColor(0xFFF4F6F8);
+        root.setPadding(26, 34, 26, 24);
+        root.setBackgroundColor(0xFFF2F5F8);
 
         TextView title = new TextView(this);
-        title.setText("YHT TELEFON TESTİ");
-        title.setTextSize(23);
+        title.setText("İSTANBUL YHT CANLI TAKİP");
+        title.setTextSize(22);
         title.setTypeface(null, Typeface.BOLD);
-        title.setTextColor(0xFF17212B);
+        title.setTextColor(0xFF14243A);
         root.addView(title);
 
-        TextView info = new TextView(this);
-        info.setText("Telefonunun TCDD canlı tren verisi servisine doğrudan erişip erişemediğini kontrol eder. Bostancı (1323) ve Söğütlüçeşme (1325) sorgulanır.");
-        info.setTextSize(15);
-        info.setTextColor(0xFF344454);
-        info.setPadding(0, 16, 0, 20);
-        root.addView(info);
+        TextView description = new TextView(this);
+        description.setText("Telefonun TCDD'den canlı varış bilgilerini alır ve güvenli bağlantıyla takip sunucusuna gönderir. Bostancı ve Söğütlüçeşme gelen seferleri izlenir.");
+        description.setTextSize(14);
+        description.setTextColor(0xFF344454);
+        description.setPadding(0, 12, 0, 18);
+        root.addView(description);
 
-        testButton = new Button(this);
-        testButton.setText("TCDD CANLI BAĞLANTISINI TEST ET");
-        root.addView(testButton, new LinearLayout.LayoutParams(-1, -2));
+        TextView keyLabel = new TextView(this);
+        keyLabel.setText("İLK KURULUM — AKTARIM ANAHTARI");
+        keyLabel.setTextSize(12);
+        keyLabel.setTypeface(null, Typeface.BOLD);
+        keyLabel.setTextColor(0xFF25384D);
+        keyLabel.setPadding(0, 18, 0, 6);
+        root.addView(keyLabel);
+
+        secretInput = new EditText(this);
+        secretInput.setSingleLine(true);
+        secretInput.setTextSize(14);
+        secretInput.setHint("Sana verilen aktarım anahtarını yapıştır");
+        secretInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        root.addView(secretInput, new LinearLayout.LayoutParams(-1, -2));
+
+        Button saveButton = new Button(this);
+        saveButton.setText("ANAHTARI GÜVENLİ KAYDET");
+        root.addView(saveButton, new LinearLayout.LayoutParams(-1, -2));
+        saveButton.setOnClickListener(v -> saveSecret());
+
+        Button startButton = new Button(this);
+        startButton.setText("CANLI TAKİBİ BAŞLAT");
+        startButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF1B6B50));
+        startButton.setTextColor(0xFFFFFFFF);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
+        bp.topMargin = 12;
+        root.addView(startButton, bp);
+        startButton.setOnClickListener(v -> startTracking());
+
+        Button stopButton = new Button(this);
+        stopButton.setText("TAKİBİ DURDUR");
+        root.addView(stopButton, new LinearLayout.LayoutParams(-1, -2));
+        stopButton.setOnClickListener(v -> {
+            stopService(new Intent(this, TrainSyncService.class));
+            RelayConfig.setStatus(this, "Takip kullanıcı tarafından durduruldu.");
+            updateStatus();
+        });
+
+        TextView hint = new TextView(this);
+        hint.setText("Takip çalışırken kalıcı bildirim görünür. Veriler yaklaşık 2 dakikada bir gönderilir. Uygulama arka plandayken de bildirimi kapatma; pil tasarrufu uygulamayı durdurabilir.");
+        hint.setTextSize(12);
+        hint.setTextColor(0xFF5A6C80);
+        hint.setPadding(0, 14, 0, 12);
+        root.addView(hint);
+
+        TextView statusTitle = new TextView(this);
+        statusTitle.setText("SON DURUM");
+        statusTitle.setTextSize(12);
+        statusTitle.setTypeface(null, Typeface.BOLD);
+        statusTitle.setTextColor(0xFF25384D);
+        root.addView(statusTitle);
 
         output = new TextView(this);
-        output.setText("Henüz test yapılmadı.");
         output.setTextSize(13);
         output.setTextColor(0xFF17212B);
         output.setTextIsSelectable(true);
-        output.setPadding(0, 22, 0, 0);
+        output.setPadding(0, 8, 0, 12);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(output);
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, 0, 1);
-        sp.topMargin = 12;
-        root.addView(scroll, sp);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
-
-        testButton.setOnClickListener(v -> runTest());
     }
 
-    private void runTest() {
-        testButton.setEnabled(false);
-        output.setText("TCDD sunucusuna bağlanılıyor...\n");
-        executor.execute(() -> {
-            StringBuilder report = new StringBuilder();
-            try {
-                String tokenBody = request("https://web-api-prod-ytp.tcddtasimacilik.gov.tr/tms/channel-token", null);
-                JSONObject tokenJson = new JSONObject(tokenBody);
-                String token = findToken(tokenJson);
-                if (token == null || token.isEmpty()) throw new Exception("Token yanıtında erişim anahtarı bulunamadı. Yanıt: " + tokenBody);
-                report.append("TOKEN: BAŞARILI\n\n");
-                queryStation(report, "BOSTANCI", "1323", token);
-                queryStation(report, "SÖĞÜTLÜÇEŞME", "1325", token);
-            } catch (Exception e) {
-                report.append("BAĞLANTI HATASI\n").append(e.getMessage());
-            }
-            final String result = report.toString();
-            runOnUiThread(() -> {
-                output.setText(result);
-                testButton.setEnabled(true);
-            });
-        });
-    }
-
-    private void queryStation(StringBuilder report, String name, String id, String token) {
-        report.append("===== ").append(name).append(" (").append(id).append(") =====\n");
+    private void saveSecret() {
+        String value = secretInput.getText().toString().trim();
+        if (value.length() < 32) {
+            Toast.makeText(this, "Aktarım anahtarı eksik veya hatalı.", Toast.LENGTH_LONG).show();
+            return;
+        }
         try {
-            String url = "https://web-api-prod-ytp.tcddtasimacilik.gov.tr/pex/pex/train-status?stationId=" + id + "&type=gelen";
-            String body = request(url, token);
-            report.append("HTTP 200 / YANIT ALINDI\n").append(pretty(body)).append("\n\n");
+            RelayConfig.saveSecret(this, value);
+            secretInput.setText("");
+            secretInput.setHint("Anahtar güvenli şekilde kaydedildi");
+            Toast.makeText(this, "Aktarım anahtarı güvenli kaydedildi.", Toast.LENGTH_SHORT).show();
+            updateStatus();
         } catch (Exception e) {
-            report.append("İSTASYON SORGUSU HATASI: ").append(e.getMessage()).append("\n\n");
+            Toast.makeText(this, "Anahtar kaydedilemedi: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
-    private String request(String address, String token) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();
-        c.setRequestMethod("GET");
-        c.setConnectTimeout(15000);
-        c.setReadTimeout(20000);
-        c.setRequestProperty("Accept", "application/json, text/plain, */*");
-        c.setRequestProperty("Origin", "https://ebilet.tcddtasimacilik.gov.tr");
-        c.setRequestProperty("Referer", "https://ebilet.tcddtasimacilik.gov.tr/");
-        c.setRequestProperty("unit-id", "3895");
-        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36");
-        if (token != null) c.setRequestProperty("Authorization", "Bearer " + token);
-        int code = c.getResponseCode();
-        InputStream is = code >= 200 && code < 400 ? c.getInputStream() : c.getErrorStream();
-        String body = read(is);
-        c.disconnect();
-        if (code < 200 || code >= 300) throw new Exception("HTTP " + code + ": " + body);
-        return body;
-    }
-
-    private String read(InputStream is) throws Exception {
-        if (is == null) return "";
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] b = new byte[4096]; int n;
-        while ((n = is.read(b)) != -1) out.write(b, 0, n);
-        is.close();
-        return out.toString("UTF-8");
-    }
-
-    private String findToken(JSONObject o) {
-        String[] keys = {"token", "accessToken", "channelToken", "access_token"};
-        for (String k : keys) if (o.has(k) && !o.isNull(k)) return o.optString(k, null);
-        JSONObject d = o.optJSONObject("data");
-        if (d != null) for (String k : keys) if (d.has(k) && !d.isNull(k)) return d.optString(k, null);
-        return null;
-    }
-
-    private String pretty(String raw) {
-        try { return new JSONArray(raw).toString(2); }
-        catch (Exception ignored) {
-            try { return new JSONObject(raw).toString(2); }
-            catch (Exception ignoredAgain) { return raw; }
+    private void startTracking() {
+        String entered = secretInput.getText().toString().trim();
+        if (!entered.isEmpty()) {
+            try {
+                if (entered.length() < 32) throw new IllegalArgumentException("Anahtar çok kısa.");
+                RelayConfig.saveSecret(this, entered);
+                secretInput.setText("");
+            } catch (Exception e) {
+                Toast.makeText(this, "Anahtar kaydedilemedi: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                return;
+            }
         }
+        if (RelayConfig.getSecret(this).isEmpty()) {
+            Toast.makeText(this, "Önce aktarım anahtarını kaydet.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent service = new Intent(this, TrainSyncService.class);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(service);
+        else startService(service);
+        RelayConfig.setStatus(this, "Canlı takip başlatıldı. İlk TCDD sorgusu yapılıyor…");
+        updateStatus();
     }
 
-    @Override protected void onDestroy() {
-        executor.shutdownNow();
-        super.onDestroy();
+    private void updateStatus() {
+        if (output == null) return;
+        boolean configured = !RelayConfig.getSecret(this).isEmpty();
+        String saved = RelayConfig.getStatus(this);
+        output.setText((configured ? "Aktarım anahtarı: KAYITLI\n" : "Aktarım anahtarı: HENÜZ KAYDEDİLMEDİ\n")
+            + "\n" + (saved.isEmpty() ? "Henüz veri gönderilmedi." : saved)
+            + "\n\nTakip sunucusu:\nhttps://istanbul-yht-takip.28berat28.workers.dev/");
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        updateStatus();
     }
 }
