@@ -4,15 +4,34 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.graphics.Typeface;
 import android.text.InputType;
 import android.widget.*;
+import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.text.DateFormat;
+import java.util.Date;
 
 public class MainActivity extends Activity {
+    private static final String WORKER = "https://istanbul-yht-takip.28berat28.workers.dev";
     private EditText secretInput;
     private TextView output;
+    private Button serverButton;
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private final Runnable statusRefresh = new Runnable() {
+        @Override public void run() {
+            updateStatus();
+            uiHandler.postDelayed(this, 2500L);
+        }
+    };
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -81,8 +100,18 @@ public class MainActivity extends Activity {
             updateStatus();
         });
 
+        serverButton = new Button(this);
+        serverButton.setText("SUNUCU DURUMUNU KONTROL ET");
+        root.addView(serverButton, new LinearLayout.LayoutParams(-1, -2));
+        serverButton.setOnClickListener(v -> checkServer());
+
+        Button siteButton = new Button(this);
+        siteButton.setText("CANLI TAKİP SİTESİNİ AÇ");
+        root.addView(siteButton, new LinearLayout.LayoutParams(-1, -2));
+        siteButton.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(WORKER))));
+
         TextView hint = new TextView(this);
-        hint.setText("Takip çalışırken kalıcı bildirim görünür. Veriler yaklaşık 2 dakikada bir gönderilir. Uygulama arka plandayken de bildirimi kapatma; pil tasarrufu uygulamayı durdurabilir.");
+        hint.setText("Takip çalışırken kalıcı bildirim görünür. Veriler yaklaşık 2 dakikada bir gönderilir. Uygulama arka plandayken bildirimi kapatma; pil tasarrufu uygulamayı durdurabilir.");
         hint.setTextSize(12);
         hint.setTextColor(0xFF5A6C80);
         hint.setPadding(0, 14, 0, 12);
@@ -152,11 +181,76 @@ public class MainActivity extends Activity {
         String saved = RelayConfig.getStatus(this);
         output.setText((configured ? "Aktarım anahtarı: KAYITLI\n" : "Aktarım anahtarı: HENÜZ KAYDEDİLMEDİ\n")
             + "\n" + (saved.isEmpty() ? "Henüz veri gönderilmedi." : saved)
-            + "\n\nTakip sunucusu:\nhttps://istanbul-yht-takip.28berat28.workers.dev/");
+            + "\n\nTakip sunucusu:\n" + WORKER);
+    }
+
+    private void checkServer() {
+        serverButton.setEnabled(false);
+        serverButton.setText("SUNUCU KONTROL EDİLİYOR…");
+        new Thread(() -> {
+            String result;
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL(WORKER + "/api/health").openConnection();
+                c.setConnectTimeout(12000);
+                c.setReadTimeout(12000);
+                c.setRequestProperty("Accept", "application/json");
+                int code = c.getResponseCode();
+                InputStream stream = code >= 200 && code < 300 ? c.getInputStream() : c.getErrorStream();
+                String body = read(stream);
+                if (code < 200 || code >= 300) throw new Exception("HTTP " + code + ": " + body);
+                JSONObject j = new JSONObject(body);
+                StringBuilder b = new StringBuilder("SUNUCU DURUMU: ");
+                b.append(j.optBoolean("ok") ? "ÇALIŞIYOR" : "SORUN VAR");
+                b.append("\nKaynak: ").append(j.optString("source", "—"));
+                b.append("\nSon kontrol: ").append(j.optString("lastCheck", "—"));
+                b.append("\nSon başarılı veri: ").append(j.optString("lastSuccessAt", "—"));
+                b.append("\nEşleşen sefer: ").append(j.optInt("matchedRecordCount", 0));
+                b.append("\nCanlı kayıt: ").append(j.optInt("liveRecordCount", 0));
+                JSONObject stations = j.optJSONObject("stationStatus");
+                if (stations != null) {
+                    for (String key : new String[]{"BOSTANCI", "SOGUTLUCESME"}) {
+                        JSONObject s = stations.optJSONObject(key);
+                        if (s != null) b.append("\n").append(key).append(": ")
+                            .append(s.optBoolean("ok") ? "OK" : "HATA")
+                            .append(" · ").append(s.optInt("matchedRecordCount", 0)).append(" eşleşme");
+                    }
+                }
+                result = b.toString();
+            } catch (Exception e) {
+                result = "Sunucu kontrolü başarısız: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+            } finally {
+                if (c != null) c.disconnect();
+            }
+            final String message = result;
+            runOnUiThread(() -> {
+                RelayConfig.setStatus(this, message);
+                updateStatus();
+                serverButton.setEnabled(true);
+                serverButton.setText("SUNUCU DURUMUNU KONTROL ET");
+            });
+        }).start();
+    }
+
+    private String read(InputStream stream) throws Exception {
+        if (stream == null) return "";
+        try (InputStream in = stream; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int n;
+            while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+            return out.toString("UTF-8");
+        }
     }
 
     @Override protected void onResume() {
         super.onResume();
         updateStatus();
+        uiHandler.removeCallbacks(statusRefresh);
+        uiHandler.post(statusRefresh);
+    }
+
+    @Override protected void onPause() {
+        uiHandler.removeCallbacks(statusRefresh);
+        super.onPause();
     }
 }
