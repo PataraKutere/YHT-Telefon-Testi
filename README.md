@@ -2,6 +2,11 @@
 
 Telefon, TCDD'nin canlı servisinden doğrudan veri alır ve kimlik doğrulamalı aktarım bağlantısıyla Cloudflare Worker'a gönderir.
 
+## Sürüm 1.2
+- Uygulama açıkken aktarım durumu otomatik yenilenir.
+- Sunucu sağlık durumu ve istasyon aktarım sayıları uygulama içinden kontrol edilebilir.
+- Canlı takip sitesi uygulamadan açılabilir.
+
 ## İstasyonlar
 - Bostancı: 1323
 - Söğütlüçeşme: 1325
