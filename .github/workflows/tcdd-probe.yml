@@ -1,0 +1,92 @@
+name: TCDD server connectivity probe
+
+on:
+  push:
+    paths:
+      - ".github/workflows/tcdd-probe.yml"
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Test TCDD public train-status access from hosted server
+        shell: bash
+        run: |
+          node <<'NODE'
+          const base = "https://web-api-prod-ytp.tcddtasimacilik.gov.tr";
+          const headers = {
+            "Accept": "application/json, text/plain, */*",
+            "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7",
+            "Origin": "https://ebilet.tcddtasimacilik.gov.tr",
+            "Referer": "https://ebilet.tcddtasimacilik.gov.tr/",
+            "unit-id": "3895",
+            "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36"
+          };
+
+          async function request(path, extra = {}) {
+            const r = await fetch(base + path, {
+              headers: { ...headers, ...extra },
+              signal: AbortSignal.timeout(20000)
+            });
+            const body = await r.text();
+            return { status: r.status, body };
+          }
+
+          function findToken(data) {
+            const keys = ["token", "accessToken", "channelToken", "access_token"];
+            for (const obj of [data, data?.data, data?.result]) {
+              if (!obj || typeof obj !== "object") continue;
+              for (const key of keys) {
+                const v = obj[key];
+                if (typeof v === "string" && v.length > 10) return v;
+              }
+            }
+            return null;
+          }
+
+          (async () => {
+            try {
+              const tokenReply = await request("/tms/channel-token");
+              console.log("CHANNEL_TOKEN_HTTP", tokenReply.status);
+              if (tokenReply.status !== 200) {
+                console.log("CHANNEL_TOKEN_BODY", tokenReply.body.slice(0, 400));
+                process.exit(2);
+              }
+              const token = findToken(JSON.parse(tokenReply.body));
+              if (!token) {
+                console.log("CHANNEL_TOKEN_PARSE", "NO_TOKEN_FIELD");
+                process.exit(3);
+              }
+
+              let failures = 0;
+              for (const [station, id] of [["BOSTANCI", "1323"], ["SOGUTLUCESME", "1325"]]) {
+                const reply = await request(
+                  "/pex/pex/train-status?stationId=" + id + "&type=gelen",
+                  { "Authorization": "Bearer " + token }
+                );
+                let count = 0;
+                let sampleKeys = [];
+                try {
+                  const data = JSON.parse(reply.body);
+                  const rows = Array.isArray(data) ? data : (data?.data || data?.result || data?.records || []);
+                  count = Array.isArray(rows) ? rows.length : 0;
+                  sampleKeys = Array.isArray(rows) && rows[0] && typeof rows[0] === "object" ? Object.keys(rows[0]).slice(0, 12) : [];
+                } catch {}
+                console.log(station + "_HTTP", reply.status);
+                console.log(station + "_RECORDS", count);
+                if (sampleKeys.length) console.log(station + "_FIELDS", sampleKeys.join(","));
+                if (reply.status !== 200) {
+                  console.log(station + "_BODY", reply.body.slice(0, 400));
+                  failures++;
+                }
+              }
+              if (failures) process.exit(4);
+              console.log("RESULT", "TCDD_ACCESS_OK_FROM_GITHUB_RUNNER");
+            } catch (e) {
+              console.log("PROBE_ERROR", String(e?.message || e));
+              process.exit(5);
+            }
+          })();
+          NODE
